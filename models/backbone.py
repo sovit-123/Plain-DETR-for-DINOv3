@@ -197,8 +197,67 @@ class TransformerBackbone(nn.Module):
                                                 out_indices=out_indices,
                                                 pretrained_window_size=[12, 12, 12, 6],
                                                 global_blocks=[[-1], [-1], [-1], [0, 1]])
-            embed_dim = 96
+            embed_dim = 384
             backbone.init_weights(args.pretrained_backbone_path)
+        elif backbone == "dinov3":
+            REPO_DIR = 'dinov3'
+            WEIGHTS_URL = '../../dinov3_exps/weights/dinov3_vits16_pretrain_lvd1689m-08c60483.pth'
+
+            backbone = torch.hub.load(
+                REPO_DIR, 
+                "dinov3_vits16", 
+                source='local', 
+                weights=WEIGHTS_URL
+            )
+            embed_dim = 96
+
+            from dinov3.eval.detection.models.detr import build_model
+            from dinov3.eval.detection.models.backbone import build_backbone
+            from dinov3.eval.detection.models.position_encoding import PositionEncoding
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class DetectionConfig:
+                layers_to_use=[2, 5, 8, 11]
+                with_box_refine=True
+                two_stage=True
+                mixed_selection=True
+                look_forward_twice=True
+                k_one2many=6
+                lambda_one2many=1.0
+                num_queries_one2one=1500
+                num_queries_one2many=1500
+                reparam=True
+                position_embedding=PositionEncoding.SINE
+                num_feature_levels=4
+                dec_layers=6
+                dim_feedforward=1536
+                dropout=0.0
+                norm_type="pre_norm"
+                proposal_feature_levels=4
+                proposal_min_size=50
+                decoder_type="global_rpe_decomp"
+                decoder_use_checkpoint=False
+                decoder_rpe_hidden_dim=512
+                decoder_rpe_type="linear"
+                blocks_to_train=[8, 9, 10, 11]
+                add_transformer_encoder=True
+                num_encoder_layers=6
+                backbone_use_layernorm=False
+                num_classes=91 #91 classes in COCO
+                aux_loss=True
+                topk=1500
+                hidden_dim=384
+                nheads=6
+                n_windows_sqrt=0
+
+            det_config = DetectionConfig
+            det_config.proposal_in_stride = backbone.patch_size
+            det_config.proposal_tgt_strides = [int(m * backbone.patch_size) for m in (0.5, 1, 2, 4)]
+            
+            det_backbone = build_backbone(backbone, det_config)
+            detection_model = build_model(backbone, args=det_config)
+
         else:
             raise NotImplementedError
 
@@ -217,16 +276,19 @@ class TransformerBackbone(nn.Module):
             self.strides = [32]
             self.num_channels = [embed_dim * 8]
 
-        self.body = backbone
+        self.body = det_backbone
 
     def forward(self, tensor_list: NestedTensor):
         xs = self.body(tensor_list.tensors)
 
         out: Dict[str, NestedTensor] = {}
         for name, x in xs.items():
+        # for i, x in enumerate(xs):
+            # print(x, x.shape)
             m = tensor_list.mask
             assert m is not None
             mask = F.interpolate(m[None].float(), size=x.shape[-2:]).to(torch.bool)[0]
+            # out[str(i)] = NestedTensor(x, mask)
             out[name] = NestedTensor(x, mask)
         return out
 

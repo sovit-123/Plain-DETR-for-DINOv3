@@ -31,6 +31,9 @@ from engine import evaluate, train_one_epoch
 from models import build_model
 from torch import distributed as dist
 import wandb
+import sys
+
+sys.path.append("dinov3")
 
 
 def get_args_parser():

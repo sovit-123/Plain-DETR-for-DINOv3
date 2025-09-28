@@ -713,23 +713,86 @@ def build(args):
         num_classes = 250
     device = torch.device(args.device)
 
-    backbone = build_backbone(args)
+    # backbone = build_backbone(args)
 
-    transformer = build_transformer(args)
+    # transformer = build_transformer(args)
 
-    model_class = PlainDETR if (not args.reparam) else PlainDETRReParam
-    model = model_class(
-        backbone,
-        transformer,
-        num_classes=num_classes,
-        num_feature_levels=args.num_feature_levels,
-        aux_loss=args.aux_loss,
-        with_box_refine=args.with_box_refine,
-        two_stage=args.two_stage,
-        num_queries_one2one=args.num_queries_one2one,
-        num_queries_one2many=args.num_queries_one2many,
-        mixed_selection=args.mixed_selection,
-    )
+    # model_class = PlainDETR if (not args.reparam) else PlainDETRReParam
+    # model = model_class(
+    #     backbone,
+    #     transformer,
+    #     num_classes=num_classes,
+    #     num_feature_levels=args.num_feature_levels,
+    #     aux_loss=args.aux_loss,
+    #     with_box_refine=args.with_box_refine,
+    #     two_stage=args.two_stage,
+    #     num_queries_one2one=args.num_queries_one2one,
+    #     num_queries_one2many=args.num_queries_one2many,
+    #     mixed_selection=args.mixed_selection,
+    # )
+    if args.backbone == "dinov3":
+        REPO_DIR = 'dinov3'
+        WEIGHTS_URL = '/media/sovit/crucial1tb/my_data/Data_Science/projects/Computer_Vision/dinov3_exps/weights/dinov3_vits16_pretrain_lvd1689m-08c60483.pth'
+
+        backbone = torch.hub.load(
+            REPO_DIR, 
+            "dinov3_vits16", 
+            source='local', 
+            weights=WEIGHTS_URL
+        )
+        
+        # for name, parameter in backbone.named_parameters():
+            # parameter.requires_grad_(False)
+
+        from dinov3.eval.detection.models.detr import build_model
+        from dinov3.eval.detection.models.backbone import build_backbone
+        from dinov3.eval.detection.models.position_encoding import PositionEncoding
+        from dataclasses import dataclass
+
+        @dataclass(frozen=True)
+        class DetectionConfig:
+            layers_to_use=[2, 5, 8, 11]
+            # layers_to_use=4
+            with_box_refine=True
+            two_stage=True
+            mixed_selection=True
+            look_forward_twice=True
+            k_one2many=6
+            lambda_one2many=1.0
+            num_queries_one2one=1500
+            num_queries_one2many=1500
+            reparam=True
+            position_embedding=PositionEncoding.SINE
+            num_feature_levels=4
+            dec_layers=6
+            dim_feedforward=1536
+            dropout=0.0
+            norm_type="pre_norm"
+            proposal_feature_levels=4
+            proposal_min_size=50
+            decoder_type="global_rpe_decomp"
+            decoder_use_checkpoint=False
+            decoder_rpe_hidden_dim=512
+            decoder_rpe_type="linear"
+            blocks_to_train=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+            # blocks_to_train=[8, 9, 10, 11]
+            add_transformer_encoder=True
+            num_encoder_layers=6
+            backbone_use_layernorm=False
+            num_classes=91 #91 classes in COCO
+            aux_loss=True
+            topk=1500
+            hidden_dim=384
+            nheads=6
+            n_windows_sqrt=2
+
+        det_config = DetectionConfig
+        det_config.proposal_in_stride = backbone.patch_size
+        det_config.proposal_tgt_strides = [int(m * backbone.patch_size) for m in (0.5, 1, 2, 4)]
+        
+        model = build_model(backbone, args=det_config)
+
+
     if args.masks:
         model = DETRsegm(model, freeze_detr=(args.frozen_weights is not None))
     matcher = build_matcher(args)
